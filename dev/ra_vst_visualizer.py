@@ -91,6 +91,13 @@ def waveform_columns(samples: np.ndarray, sample_rate: int, t: float, count: int
     return np.clip(values * 1.48, 0.0, 1.0)
 
 
+def load_ui_font(size: int) -> ImageFont.ImageFont:
+    try:
+        return ImageFont.truetype(FONT_PATH, size)
+    except OSError:
+        return ImageFont.load_default(size=size)
+
+
 def format_time(seconds: float) -> str:
     total = max(0, int(seconds))
     return f"{total // 3600:02d}:{(total // 60) % 60:02d}:{total % 60:02d}"
@@ -150,7 +157,7 @@ def draw_screen(image: Image.Image, columns: np.ndarray, pulse: float, t: float,
     draw.rectangle(TIME_REGION, fill="#050910")
     draw.line((tx0, ty0 + 2, tx1, ty0 + 2), fill="#1a202d", width=1)
     draw.line((tx0, ty1 - 2, tx1, ty1 - 2), fill="#1a202d", width=1)
-    font = ImageFont.truetype(FONT_PATH, 31)
+    font = load_ui_font(31)
     time_color = "#b9c7e7"
     elapsed = format_time(t)
     total = format_time(duration)
