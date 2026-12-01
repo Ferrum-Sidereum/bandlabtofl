@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import math
 import subprocess
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -242,6 +243,14 @@ def render(audio_path: Path, output_path: Path, fps: int = FPS) -> None:
         str(output_path),
     ]
     proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    stderr_parts: list[bytes] = []
+
+    def drain_stderr() -> None:
+        if proc.stderr is not None:
+            stderr_parts.append(proc.stderr.read())
+
+    stderr_thread = threading.Thread(target=drain_stderr, daemon=True)
+    stderr_thread.start()
 
     try:
         assert proc.stdin is not None
@@ -278,8 +287,9 @@ def render(audio_path: Path, output_path: Path, fps: int = FPS) -> None:
         proc.stdin.close()
     except BrokenPipeError:
         pass
-    stderr = proc.stderr.read() if proc.stderr else b""
     return_code = proc.wait()
+    stderr_thread.join()
+    stderr = b"".join(stderr_parts)
     if return_code != 0:
         raise RuntimeError(f"ffmpeg failed with {return_code}: {stderr.decode(errors='replace')[-2000:]}")
 
