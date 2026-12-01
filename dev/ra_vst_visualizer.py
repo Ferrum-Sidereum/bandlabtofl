@@ -13,12 +13,16 @@ import threading
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 WIDTH = 1080
 HEIGHT = 1920
 FPS = 24
-SCREEN = (145, 388, 942, 618)  # x0, y0, x1, y1 of the recorder waveform lane
+SCREEN = (228, 558, 848, 742)  # x0, y0, x1, y1 of the recorder waveform lane
+TIME_REGION = (210, 750, 870, 826)
+PROGRESS_BAR = (238, 807, 841, 815)
+REC_LIGHT = (237, 503, 259, 525)
+FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 PANEL_ASSET = "ra-vst-panel.webp"
 
 
@@ -74,8 +78,8 @@ def make_base() -> Image.Image:
 
 def waveform_columns(samples: np.ndarray, sample_rate: int, t: float, count: int = 90) -> np.ndarray:
     """Return a scrolling peak waveform centred on the playhead."""
-    span = 1.45
-    start = t - span * 0.5
+    span = 3.2
+    start = t - span
     values = np.empty(count, dtype=np.float32)
     for index in range(count):
         a = max(0, int((start + span * index / count) * sample_rate))
@@ -87,7 +91,12 @@ def waveform_columns(samples: np.ndarray, sample_rate: int, t: float, count: int
     return np.clip(values * 1.48, 0.0, 1.0)
 
 
-def draw_screen(image: Image.Image, columns: np.ndarray, pulse: float) -> None:
+def format_time(seconds: float) -> str:
+    total = max(0, int(seconds))
+    return f"{total // 3600:02d}:{(total // 60) % 60:02d}:{total % 60:02d}"
+
+
+def draw_screen(image: Image.Image, columns: np.ndarray, pulse: float, t: float, duration: float) -> None:
     draw = ImageDraw.Draw(image)
     x0, y0, x1, y1 = SCREEN
 
@@ -108,7 +117,7 @@ def draw_screen(image: Image.Image, columns: np.ndarray, pulse: float) -> None:
         draw.line((inner_x0, y, inner_x1, y), fill="#07100f", width=1)
     draw.line((inner_x0, mid_y, inner_x1, mid_y), fill="#12211f", width=1)
 
-    active = int(len(columns) * 0.5)
+    active = len(columns) - 1
     step = width / len(columns)
     bar_w = max(2, int(step * 0.72))
     active_x = int(inner_x0 + active * step + bar_w / 2)
@@ -124,9 +133,37 @@ def draw_screen(image: Image.Image, columns: np.ndarray, pulse: float) -> None:
         draw.rounded_rectangle((x - 1, mid_y - h - 1, x + bar_w + 1, mid_y + h + 1), radius=1, fill=glow)
         draw.rounded_rectangle((x, mid_y - h, x + bar_w, mid_y + h), radius=1, fill=core)
 
-    # Playhead and its faint editor glow.
-    draw.line((active_x - 2, inner_y0, active_x - 2, inner_y1), fill="#123532", width=4)
-    draw.line((active_x, inner_y0, active_x, inner_y1), fill="#e8efff", width=2)
+    # Recording cursor at the right edge: new audio is written here as history scrolls left.
+    cursor_x = inner_x1 - 2
+    draw.line((cursor_x - 2, inner_y0, cursor_x - 2, inner_y1), fill="#1c2438", width=4)
+    draw.line((cursor_x, inner_y0, cursor_x, inner_y1), fill="#e8efff", width=2)
+
+    # Animated recording light: bright/dim blink while the Rec label stays part of the device UI.
+    rx0, ry0, rx1, ry1 = REC_LIGHT
+    draw.rectangle((rx0 - 7, ry0 - 7, rx1 + 8, ry1 + 8), fill="#050910")
+    recording_on = (t % 1.1) < 0.72
+    rec_color = "#f4352c" if recording_on else "#5b1211"
+    draw.ellipse(REC_LIGHT, fill=rec_color)
+
+    # Animated timeline: overwrite the static reference playback times and progress bar.
+    tx0, ty0, tx1, ty1 = TIME_REGION
+    draw.rectangle(TIME_REGION, fill="#050910")
+    draw.line((tx0, ty0 + 2, tx1, ty0 + 2), fill="#1a202d", width=1)
+    draw.line((tx0, ty1 - 2, tx1, ty1 - 2), fill="#1a202d", width=1)
+    font = ImageFont.truetype(FONT_PATH, 31)
+    time_color = "#b9c7e7"
+    elapsed = format_time(t)
+    total = format_time(duration)
+    draw.text((tx0 + 22, ty0 + 14), elapsed, font=font, fill=time_color)
+    total_width = draw.textlength(total, font=font)
+    draw.text((tx1 - 22 - total_width, ty0 + 14), total, font=font, fill=time_color)
+
+    bx0, by0, bx1, by1 = PROGRESS_BAR
+    draw.rounded_rectangle((bx0, by0, bx1, by1), radius=4, fill="#1a202d")
+    progress = min(1.0, max(0.0, t / duration))
+    fill_x = int(bx0 + (bx1 - bx0) * progress)
+    if fill_x > bx0:
+        draw.rounded_rectangle((bx0, by0, fill_x, by1), radius=4, fill="#aebce0")
 
 
 def render(audio_path: Path, output_path: Path, fps: int = FPS) -> None:
@@ -198,7 +235,7 @@ def render(audio_path: Path, output_path: Path, fps: int = FPS) -> None:
 
             canvas = base.copy()
             cols = waveform_columns(samples, sample_rate, t)
-            draw_screen(canvas, cols, smoothed_pulse)
+            draw_screen(canvas, cols, smoothed_pulse, t, duration)
             proc.stdin.write(canvas.tobytes())
         proc.stdin.close()
     except BrokenPipeError:
