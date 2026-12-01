@@ -166,7 +166,7 @@ def render(audio_path: Path, output_path: Path, fps: int = FPS) -> None:
         "-preset",
         "slow",
         "-crf",
-        "32",
+        "34",
         "-pix_fmt",
         "yuv420p",
         "-c:a",
