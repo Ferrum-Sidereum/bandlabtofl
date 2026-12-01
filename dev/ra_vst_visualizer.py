@@ -18,7 +18,7 @@ from PIL import Image, ImageDraw
 WIDTH = 1080
 HEIGHT = 1920
 FPS = 24
-SCREEN = (66, 92, 1014, 752)  # x0, y0, x1, y1 inside the generated editor bezel
+SCREEN = (70, 160, 1010, 780)  # x0, y0, x1, y1 inside the generated editor bezel
 PANEL_ASSET = "ra-vst-panel.webp"
 
 
@@ -166,7 +166,7 @@ def render(audio_path: Path, output_path: Path, fps: int = FPS) -> None:
         "-preset",
         "slow",
         "-crf",
-        "34",
+        "36",
         "-pix_fmt",
         "yuv420p",
         "-c:a",
