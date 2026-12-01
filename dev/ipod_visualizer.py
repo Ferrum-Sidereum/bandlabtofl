@@ -1,4 +1,4 @@
-"""Render a minimal 2004-iPod-style vertical audio visualizer.
+"""Render a realistic 2004-iPod-style vertical audio visualizer.
 
 Requires ffmpeg in PATH plus Pillow and numpy.  The renderer is intentionally
 self-contained so a one-off music visual can be regenerated without the rest of
@@ -14,16 +14,16 @@ import threading
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 WIDTH = 1080
 HEIGHT = 1920
 FPS = 24
-SCREEN = (190, 420, 890, 790)  # x0, y0, x1, y1
-WHEEL_CENTER = (540, 1160)
-WHEEL_RADIUS = 220
-CENTER_RADIUS = 76
-WHEEL_LAYER_SIZE = 500
+BODY = (105, 180, 975, 1740)  # x0, y0, x1, y1
+SCREEN = (165, 390, 915, 785)  # x0, y0, x1, y1
+WHEEL_CENTER = (540, 1225)
+WHEEL_RADIUS = 245
+CENTER_RADIUS = 82
 
 
 def run(command: list[str], *, input_bytes: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
@@ -81,67 +81,131 @@ def load_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     return ImageFont.load_default()
 
 
-def make_base() -> Image.Image:
-    image = Image.new("RGB", (WIDTH, HEIGHT), "#050505")
-    draw = ImageDraw.Draw(image)
+def make_body_layer() -> Image.Image:
+    x0, y0, x1, y1 = BODY
+    width = x1 - x0
+    height = y1 - y0
+    mask = Image.new("L", (width, height), 0)
+    mask_draw = ImageDraw.Draw(mask)
+    mask_draw.rounded_rectangle((0, 0, width - 1, height - 1), radius=96, fill=255)
+    mask = mask.filter(ImageFilter.GaussianBlur(0.8))
 
-    # Quiet vertical vignette keeps the minimal black field from looking flat.
-    for y in range(HEIGHT):
-        shade = int(4 + 9 * (y / HEIGHT))
-        draw.line((0, y, WIDTH, y), fill=(shade, shade, shade))
+    yy, xx = np.mgrid[0:height, 0:width].astype(np.float32)
+    nx = (xx - width / 2) / (width / 2)
+    ny = (yy - height / 2) / (height / 2)
 
-    # Body and restrained edge highlight.
-    draw.rounded_rectangle((165, 235, 915, 1625), radius=82, fill="#f3f1ea")
-    draw.rounded_rectangle((170, 240, 910, 1620), radius=76, outline="#ffffff", width=3)
-    draw.rounded_rectangle((176, 248, 904, 1612), radius=72, outline="#d8d5cc", width=2)
-
-    # Recessed screen.
-    draw.rounded_rectangle((178, 408, 902, 802), radius=34, fill="#dfddd4")
-    draw.rounded_rectangle(SCREEN, radius=22, fill="#060707")
-    draw.rounded_rectangle((SCREEN[0] + 5, SCREEN[1] + 5, SCREEN[2] - 5, SCREEN[3] - 5), radius=17, outline="#161817", width=2)
-
-    # Static center button. The rotating click-wheel layer is composited per frame.
-    draw.ellipse(
-        (
-            WHEEL_CENTER[0] - CENTER_RADIUS,
-            WHEEL_CENTER[1] - CENTER_RADIUS,
-            WHEEL_CENTER[0] + CENTER_RADIUS,
-            WHEEL_CENTER[1] + CENTER_RADIUS,
-        ),
-        fill="#f3f1ea",
-        outline="#d7d4cb",
-        width=2,
+    # Broad product-lighting falloff: bright upper-left/center, darker lower-right and edges.
+    shade = (
+        1.035
+        - 0.055 * nx
+        - 0.040 * ny
+        - 0.075 * np.abs(nx) ** 1.8
+        - 0.035 * np.maximum(ny, 0.0) ** 2
     )
-    return image
+    highlight = 0.035 * np.exp(-((nx + 0.42) ** 2 / 0.12 + (ny + 0.52) ** 2 / 0.35))
+    shade = np.clip(shade + highlight, 0.76, 1.08)
+
+    base = np.zeros((height, width, 4), dtype=np.uint8)
+    color = np.array((244.0, 242.0, 235.0), dtype=np.float32) * shade[..., None]
+    base[..., :3] = np.clip(color, 0, 255).astype(np.uint8)
+    base[..., 3] = np.asarray(mask)
+    return Image.fromarray(base, "RGBA")
 
 
-def make_wheel() -> Image.Image:
-    layer = Image.new("RGBA", (WHEEL_LAYER_SIZE, WHEEL_LAYER_SIZE), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(layer)
-    cx = cy = WHEEL_LAYER_SIZE // 2
+def draw_control_symbols(draw: ImageDraw.ImageDraw) -> None:
+    cx, cy = WHEEL_CENTER
     r = WHEEL_RADIUS
+    gray = "#807d75"
+    font = load_font(29)
+    draw.text((cx, cy - r + 43), "MENU", font=font, fill=gray, anchor="mm")
 
-    draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill="#e6e3da")
-    draw.ellipse((cx - r + 5, cy - r + 5, cx + r - 5, cy + r - 5), outline="#f7f5ef", width=3)
-    draw.ellipse((cx - r + 16, cy - r + 16, cx + r - 16, cy + r - 16), outline="#d3d0c7", width=2)
+    # Crisp drawn transport symbols avoid depending on platform glyph coverage.
+    left_x = cx - r + 48
+    right_x = cx + r - 48
+    bottom_y = cy + r - 45
+    tri = 10
+    draw.rectangle((left_x - 16, cy - 10, left_x - 12, cy + 10), fill=gray)
+    draw.polygon(((left_x - 5, cy), (left_x + 8, cy - tri), (left_x + 8, cy + tri)), fill=gray)
+    draw.polygon(((right_x + 5, cy), (right_x - 8, cy - tri), (right_x - 8, cy + tri)), fill=gray)
+    draw.rectangle((right_x + 12, cy - 10, right_x + 16, cy + 10), fill=gray)
 
-    font = load_font(26)
-    small = load_font(31)
-    gray = "#8d8a82"
-    draw.text((cx, cy - r + 38), "MENU", font=font, fill=gray, anchor="mm")
-    draw.text((cx - r + 45, cy), "«", font=small, fill=gray, anchor="mm")
-    draw.text((cx + r - 45, cy), "»", font=small, fill=gray, anchor="mm")
-    draw.text((cx, cy + r - 43), "▶❚❚", font=font, fill=gray, anchor="mm")
+    draw.polygon(((cx - 20, bottom_y - 10), (cx - 20, bottom_y + 10), (cx - 6, bottom_y)), fill=gray)
+    draw.rectangle((cx + 5, bottom_y - 10, cx + 10, bottom_y + 10), fill=gray)
+    draw.rectangle((cx + 15, bottom_y - 10, cx + 20, bottom_y + 10), fill=gray)
 
-    # One small dark notch makes the wheel rotation visible while staying understated.
-    notch_angle = -math.pi / 2
-    nx = cx + math.cos(notch_angle) * (r - 11)
-    ny = cy + math.sin(notch_angle) * (r - 11)
-    draw.ellipse((nx - 7, ny - 7, nx + 7, ny + 7), fill="#6f6c66")
 
-    # Mask the center so the static button remains visually stationary.
-    draw.ellipse((cx - CENTER_RADIUS - 4, cy - CENTER_RADIUS - 4, cx + CENTER_RADIUS + 4, cy + CENTER_RADIUS + 4), fill=(0, 0, 0, 0))
-    return layer
+def draw_static_wheel(image: Image.Image) -> None:
+    pad = 28
+    size = WHEEL_RADIUS * 2 + pad * 2
+    center = size // 2
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+    dx = (xx - center) / WHEEL_RADIUS
+    dy = (yy - center) / WHEEL_RADIUS
+    rr = np.sqrt(dx * dx + dy * dy)
+    inner = CENTER_RADIUS / WHEEL_RADIUS
+
+    layer = np.zeros((size, size, 4), dtype=np.uint8)
+    ring = (rr <= 1.0) & (rr >= inner + 0.025)
+    ring_shade = 1.025 - 0.055 * dx - 0.045 * dy - 0.035 * rr
+    ring_color = np.array((231.0, 228.0, 219.0), dtype=np.float32) * ring_shade[..., None]
+    layer[..., :3][ring] = np.clip(ring_color[ring], 0, 255).astype(np.uint8)
+    layer[..., 3][ring] = 255
+
+    button = rr < inner
+    button_shade = 1.045 - 0.035 * dx - 0.030 * dy - 0.10 * (rr / inner) ** 2
+    button_color = np.array((246.0, 244.0, 237.0), dtype=np.float32) * button_shade[..., None]
+    layer[..., :3][button] = np.clip(button_color[button], 0, 255).astype(np.uint8)
+    layer[..., 3][button] = 255
+
+    wheel_image = Image.fromarray(layer, "RGBA")
+    x = WHEEL_CENTER[0] - center
+    y = WHEEL_CENTER[1] - center
+    image.paste(wheel_image, (x, y), wheel_image)
+
+    cx, cy = WHEEL_CENTER
+    draw = ImageDraw.Draw(image)
+    r = WHEEL_RADIUS
+    draw.ellipse((cx - r, cy - r, cx + r, cy + r), outline="#f8f6f0", width=3)
+    draw.ellipse((cx - r + 7, cy - r + 7, cx + r - 7, cy + r - 7), outline="#c9c6bd", width=2)
+    draw.ellipse((cx - CENTER_RADIUS - 3, cy - CENTER_RADIUS - 3, cx + CENTER_RADIUS + 3, cy + CENTER_RADIUS + 3), outline="#c7c4bb", width=3)
+    draw.ellipse((cx - CENTER_RADIUS + 3, cy - CENTER_RADIUS + 3, cx + CENTER_RADIUS - 3, cy + CENTER_RADIUS - 3), outline="#faf8f2", width=2)
+    draw_control_symbols(draw)
+
+
+def make_base() -> Image.Image:
+    yy, xx = np.mgrid[0:HEIGHT, 0:WIDTH].astype(np.float32)
+    vertical = 4 + 8 * (yy / HEIGHT)
+    glow = 10 * np.exp(-(((xx - WIDTH / 2) / 520) ** 2 + ((yy - 930) / 760) ** 2))
+    shade = np.clip(vertical + glow, 0, 255).astype(np.uint8)
+    background = np.repeat(shade[..., None], 3, axis=2)
+    image = Image.fromarray(background, "RGB")
+
+    x0, y0, x1, y1 = BODY
+    shadow_mask = Image.new("L", (x1 - x0 + 80, y1 - y0 + 80), 0)
+    shadow_draw = ImageDraw.Draw(shadow_mask)
+    shadow_draw.rounded_rectangle((34, 34, x1 - x0 + 46, y1 - y0 + 46), radius=104, fill=120)
+    shadow_mask = shadow_mask.filter(ImageFilter.GaussianBlur(26))
+    shadow = Image.new("RGBA", shadow_mask.size, (0, 0, 0, 0))
+    shadow.putalpha(shadow_mask)
+    image.paste(shadow, (x0 - 42, y0 - 30), shadow)
+
+    body = make_body_layer()
+    image.paste(body, (x0, y0), body)
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle(BODY, radius=96, outline="#ffffff", width=3)
+    draw.rounded_rectangle((x0 + 7, y0 + 7, x1 - 7, y1 - 7), radius=89, outline="#d5d2c9", width=2)
+    draw.rounded_rectangle((x0 + 15, y0 + 15, x1 - 15, y1 - 15), radius=82, outline="#efede6", width=2)
+
+    # Recessed screen bezel: layered lip, inner shadow, then black glass.
+    sx0, sy0, sx1, sy1 = SCREEN
+    draw.rounded_rectangle((sx0 - 18, sy0 - 18, sx1 + 18, sy1 + 18), radius=38, fill="#d8d5cb")
+    draw.rounded_rectangle((sx0 - 13, sy0 - 13, sx1 + 13, sy1 + 13), radius=32, outline="#f5f3ec", width=3)
+    draw.rounded_rectangle((sx0 - 7, sy0 - 7, sx1 + 7, sy1 + 7), radius=27, fill="#a9a69e")
+    draw.rounded_rectangle(SCREEN, radius=23, fill="#050707")
+    draw.rounded_rectangle((sx0 + 5, sy0 + 5, sx1 - 5, sy1 - 5), radius=18, outline="#171a19", width=2)
+
+    draw_static_wheel(image)
+    return image
 
 
 def waveform_columns(samples: np.ndarray, sample_rate: int, t: float, count: int = 84) -> np.ndarray:
@@ -201,9 +265,6 @@ def render(audio_path: Path, output_path: Path, fps: int = FPS) -> None:
     onsets, onset_dt = onset_strength(samples, sample_rate)
 
     base = make_base()
-    wheel = make_wheel()
-    angle = 0.0
-    velocity = 0.0
     smoothed_pulse = 0.0
 
     command = [
@@ -259,27 +320,8 @@ def render(audio_path: Path, output_path: Path, fps: int = FPS) -> None:
             onset_index = min(len(onsets) - 1, max(0, int(t / onset_dt)))
             onset = float(onsets[onset_index])
             smoothed_pulse = max(onset, smoothed_pulse * 0.82)
-            velocity += onset * 2.9
-            velocity *= 0.90
-            angle += 0.12 + velocity
-
             canvas = base.copy()
-            rotated = wheel.rotate(angle, resample=Image.Resampling.BICUBIC, center=(WHEEL_LAYER_SIZE / 2, WHEEL_LAYER_SIZE / 2))
-            canvas.paste(rotated, (WHEEL_CENTER[0] - WHEEL_LAYER_SIZE // 2, WHEEL_CENTER[1] - WHEEL_LAYER_SIZE // 2), rotated)
-
-            # Keep the center button stationary above the rotating ring.
             draw = ImageDraw.Draw(canvas)
-            draw.ellipse(
-                (
-                    WHEEL_CENTER[0] - CENTER_RADIUS,
-                    WHEEL_CENTER[1] - CENTER_RADIUS,
-                    WHEEL_CENTER[0] + CENTER_RADIUS,
-                    WHEEL_CENTER[1] + CENTER_RADIUS,
-                ),
-                fill="#f3f1ea",
-                outline="#d7d4cb",
-                width=2,
-            )
 
             cols = waveform_columns(samples, sample_rate, t)
             draw_screen(draw, cols, smoothed_pulse)
