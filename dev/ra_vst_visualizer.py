@@ -18,7 +18,7 @@ from PIL import Image, ImageDraw
 WIDTH = 1080
 HEIGHT = 1920
 FPS = 24
-SCREEN = (70, 160, 1010, 780)  # x0, y0, x1, y1 inside the generated editor bezel
+SCREEN = (145, 388, 942, 618)  # x0, y0, x1, y1 of the recorder waveform lane
 PANEL_ASSET = "ra-vst-panel.webp"
 
 
@@ -75,7 +75,7 @@ def make_base() -> Image.Image:
 def waveform_columns(samples: np.ndarray, sample_rate: int, t: float, count: int = 90) -> np.ndarray:
     """Return a scrolling peak waveform centred on the playhead."""
     span = 1.45
-    start = t - span * 0.68
+    start = t - span * 0.5
     values = np.empty(count, dtype=np.float32)
     for index in range(count):
         a = max(0, int((start + span * index / count) * sample_rate))
@@ -91,10 +91,10 @@ def draw_screen(image: Image.Image, columns: np.ndarray, pulse: float) -> None:
     draw = ImageDraw.Draw(image)
     x0, y0, x1, y1 = SCREEN
 
-    # Restore the empty black editor while leaving the generated metal bezel intact.
-    draw.rounded_rectangle(SCREEN, radius=10, fill="#000000")
+    # Clear only the recorder waveform lane, preserving the screen bezel and transport UI.
+    draw.rectangle(SCREEN, fill="#050910")
 
-    inner_x0, inner_y0, inner_x1, inner_y1 = x0 + 25, y0 + 28, x1 - 25, y1 - 28
+    inner_x0, inner_y0, inner_x1, inner_y1 = x0 + 10, y0 + 10, x1 - 10, y1 - 10
     width = inner_x1 - inner_x0
     height = inner_y1 - inner_y0
     mid_y = (inner_y0 + inner_y1) // 2
@@ -108,7 +108,7 @@ def draw_screen(image: Image.Image, columns: np.ndarray, pulse: float) -> None:
         draw.line((inner_x0, y, inner_x1, y), fill="#07100f", width=1)
     draw.line((inner_x0, mid_y, inner_x1, mid_y), fill="#12211f", width=1)
 
-    active = int(len(columns) * 0.68)
+    active = int(len(columns) * 0.5)
     step = width / len(columns)
     bar_w = max(2, int(step * 0.72))
     active_x = int(inner_x0 + active * step + bar_w / 2)
@@ -119,14 +119,14 @@ def draw_screen(image: Image.Image, columns: np.ndarray, pulse: float) -> None:
         h = max(1, int(amp * height * 0.46))
         proximity = max(0.0, 1.0 - abs(x - active_x) / 240)
         energy = min(1.0, amp * 0.75 + pulse * 0.25 + proximity * 0.18)
-        glow = (8, int(74 + 56 * energy), int(70 + 50 * energy))
-        core = (int(82 + 60 * energy), int(202 + 45 * energy), int(205 + 38 * energy))
+        glow = (int(22 + 18 * energy), int(30 + 22 * energy), int(48 + 30 * energy))
+        core = (int(138 + 42 * energy), int(158 + 42 * energy), int(198 + 42 * energy))
         draw.rounded_rectangle((x - 1, mid_y - h - 1, x + bar_w + 1, mid_y + h + 1), radius=1, fill=glow)
         draw.rounded_rectangle((x, mid_y - h, x + bar_w, mid_y + h), radius=1, fill=core)
 
     # Playhead and its faint editor glow.
     draw.line((active_x - 2, inner_y0, active_x - 2, inner_y1), fill="#123532", width=4)
-    draw.line((active_x, inner_y0, active_x, inner_y1), fill="#d8ffff", width=2)
+    draw.line((active_x, inner_y0, active_x, inner_y1), fill="#e8efff", width=2)
 
 
 def render(audio_path: Path, output_path: Path, fps: int = FPS) -> None:
