@@ -190,6 +190,9 @@ def draw_screen(draw: ImageDraw.ImageDraw, columns: np.ndarray, pulse: float) ->
 
 
 def render(audio_path: Path, output_path: Path, fps: int = FPS) -> None:
+    if audio_path.resolve() == output_path.resolve():
+        raise ValueError("output path must differ from the source audio path")
+
     sample_rate = 22050
     samples = read_mono(audio_path, sample_rate)
     duration = len(samples) / sample_rate
