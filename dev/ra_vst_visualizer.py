@@ -72,7 +72,7 @@ def make_base() -> Image.Image:
     return Image.open(asset_path).convert("RGB").resize((WIDTH, HEIGHT))
 
 
-def waveform_columns(samples: np.ndarray, sample_rate: int, t: float, count: int = 190) -> np.ndarray:
+def waveform_columns(samples: np.ndarray, sample_rate: int, t: float, count: int = 90) -> np.ndarray:
     """Return a scrolling peak waveform centred on the playhead."""
     span = 1.45
     start = t - span * 0.68
@@ -164,9 +164,9 @@ def render(audio_path: Path, output_path: Path, fps: int = FPS) -> None:
         "-c:v",
         "libx264",
         "-preset",
-        "veryfast",
+        "slow",
         "-crf",
-        "29",
+        "32",
         "-pix_fmt",
         "yuv420p",
         "-c:a",
