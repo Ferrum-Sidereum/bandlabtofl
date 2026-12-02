@@ -18,8 +18,8 @@ HEIGHT = 1920
 FPS = 24
 PHOTO_ASSET = "ra-desk-photo.webp"
 MASK_ASSET = "ra-desk-glass-mask.png"
-ERASE_QUAD = [(345, 1157), (583, 1046), (662, 1196), (410, 1324)]
-SCREEN_QUAD = [(345, 1157), (583, 1046), (662, 1196), (410, 1324)]
+ERASE_QUAD = [(345, 1157), (583, 1046), (661, 1195), (411, 1328)]
+SCREEN_QUAD = [(345, 1157), (583, 1046), (661, 1195), (411, 1328)]
 TEXTURE_SIZE = (600, 300)
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
