@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from ra_vst_visualizer import onset_strength, read_mono, waveform_columns
 
@@ -17,7 +17,8 @@ WIDTH = 1080
 HEIGHT = 1920
 FPS = 24
 PHOTO_ASSET = "ra-desk-photo.webp"
-SCREEN_QUAD = [(287, 1102), (660, 1032), (704, 1228), (320, 1298)]
+ERASE_QUAD = [(282, 1150), (680, 1045), (716, 1238), (313, 1322)]
+SCREEN_QUAD = [(296, 1156), (663, 1064), (698, 1224), (332, 1299)]
 TEXTURE_SIZE = (600, 300)
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
@@ -115,6 +116,16 @@ def make_screen_texture(columns: np.ndarray, pulse: float, t: float, duration: f
     draw_transport_icon(draw, 145, 267, "back", icon_color)
     draw_transport_icon(draw, 286, 265, "pause", icon_color)
     draw_transport_icon(draw, 429, 267, "forward", icon_color)
+
+    # Subtle glass integration: darker lower-left, slightly brighter upper-right,
+    # plus a broad soft diagonal reflection instead of a flat digital overlay.
+    pixels = np.array(texture).astype(np.float32)
+    yy, xx = np.mgrid[0:height, 0:width]
+    light = 0.84 + 0.12 * (xx / width) + 0.07 * (1.0 - yy / height)
+    diagonal = xx / width - yy / height
+    gloss = 13.0 * np.exp(-((diagonal - 0.42) / 0.22) ** 2)
+    pixels = pixels * light[..., None] + gloss[..., None]
+    texture = Image.fromarray(np.clip(pixels, 0, 255).astype(np.uint8), "RGB")
     return texture
 
 
@@ -131,6 +142,39 @@ def warp_screen(texture: Image.Image) -> tuple[Image.Image, Image.Image]:
     return warped, mask
 
 
+def quad_bounds(quad: list[tuple[int, int]]) -> tuple[int, int, int, int]:
+    return (
+        max(0, min(x for x, _ in quad) - 4),
+        max(0, min(y for _, y in quad) - 4),
+        min(WIDTH, max(x for x, _ in quad) + 5),
+        min(HEIGHT, max(y for _, y in quad) + 5),
+    )
+
+
+def make_glass_shade(photo: Image.Image) -> tuple[np.ndarray, np.ndarray, tuple[int, int, int, int]]:
+    """Return a persistent blurred-luminance light map and polygon alpha for the screen."""
+    polygon_mask = Image.new("L", (WIDTH, HEIGHT), 0)
+    ImageDraw.Draw(polygon_mask).polygon(SCREEN_QUAD, fill=255)
+    inside = np.array(polygon_mask) > 0
+    blurred = photo.convert("L").filter(ImageFilter.GaussianBlur(28))
+    luminance = np.array(blurred).astype(np.float32)
+    reference = float(np.percentile(luminance[inside], 35))
+    factor = np.clip((luminance / max(reference, 1.0)) ** 0.32, 0.82, 1.22)
+    alpha = np.array(polygon_mask).astype(np.float32) / 255.0
+    return factor, alpha, quad_bounds(SCREEN_QUAD)
+
+
+def apply_glass_shade(frame: Image.Image, factor: np.ndarray, alpha: np.ndarray, bounds: tuple[int, int, int, int]) -> None:
+    x0, y0, x1, y1 = bounds
+    region = np.array(frame)[y0:y1, x0:x1].astype(np.float32)
+    local_alpha = alpha[y0:y1, x0:x1, None]
+    local_factor = factor[y0:y1, x0:x1, None]
+    shaded = region * (1.0 - local_alpha) + region * local_factor * local_alpha
+    pixels = np.array(frame)
+    pixels[y0:y1, x0:x1] = np.clip(shaded, 0, 255).astype(np.uint8)
+    frame.paste(Image.fromarray(pixels, "RGB"), (0, 0))
+
+
 def render(audio_path: Path, output_path: Path, fps: int = FPS, duration_limit: float = 30.0) -> None:
     if audio_path.resolve() == output_path.resolve() or (output_path.exists() and audio_path.samefile(output_path)):
         raise ValueError("output path must differ from the source audio path")
@@ -145,8 +189,10 @@ def render(audio_path: Path, output_path: Path, fps: int = FPS, duration_limit: 
         raise ValueError("duration produced no audio frames")
     frame_count = int(math.ceil(duration * fps))
     onsets, onset_dt = onset_strength(samples, sample_rate)
-    base = Image.open(Path(__file__).with_name(PHOTO_ASSET)).convert("RGB").resize((WIDTH, HEIGHT))
-    ImageDraw.Draw(base).polygon(SCREEN_QUAD, fill="#050910")
+    photo = Image.open(Path(__file__).with_name(PHOTO_ASSET)).convert("RGB").resize((WIDTH, HEIGHT))
+    shade_factor, shade_alpha, shade_bounds = make_glass_shade(photo)
+    base = photo.copy()
+    ImageDraw.Draw(base).polygon(ERASE_QUAD, fill="#050910")
     smoothed_pulse = 0.0
 
     command = [
@@ -178,6 +224,7 @@ def render(audio_path: Path, output_path: Path, fps: int = FPS, duration_limit: 
             warped, mask = warp_screen(texture)
             frame = base.copy()
             frame.paste(warped, (0, 0), mask)
+            apply_glass_shade(frame, shade_factor, shade_alpha, shade_bounds)
             proc.stdin.write(frame.tobytes())
         proc.stdin.close()
     except BrokenPipeError:
