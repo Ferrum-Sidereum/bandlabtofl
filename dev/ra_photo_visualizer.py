@@ -17,8 +17,8 @@ WIDTH = 1080
 HEIGHT = 1920
 FPS = 24
 PHOTO_ASSET = "ra-desk-photo.webp"
-ERASE_QUAD = [(290, 1156), (656, 1060), (704, 1229), (318, 1293)]
-SCREEN_QUAD = [(292, 1156), (654, 1061), (702, 1229), (320, 1292)]
+ERASE_QUAD = [(284, 1125), (625, 1073), (698, 1225), (338, 1324)]
+SCREEN_QUAD = [(285, 1125), (624, 1074), (697, 1225), (339, 1314)]
 TEXTURE_SIZE = (600, 300)
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
@@ -156,14 +156,14 @@ def quad_bounds(quad: list[tuple[int, int]]) -> tuple[int, int, int, int]:
 def make_glass_shade(photo: Image.Image) -> tuple[np.ndarray, np.ndarray, tuple[int, int, int, int]]:
     """Return a persistent blurred-luminance light map and polygon alpha for the screen."""
     polygon_mask = Image.new("L", (WIDTH, HEIGHT), 0)
-    ImageDraw.Draw(polygon_mask).polygon(SCREEN_QUAD, fill=255)
+    ImageDraw.Draw(polygon_mask).polygon(ERASE_QUAD, fill=255)
     inside = np.array(polygon_mask) > 0
     blurred = photo.convert("L").filter(ImageFilter.GaussianBlur(28))
     luminance = np.array(blurred).astype(np.float32)
     reference = float(np.percentile(luminance[inside], 35))
     factor = np.clip((luminance / max(reference, 1.0)) ** 0.12, 0.94, 1.06)
     alpha = np.array(polygon_mask).astype(np.float32) / 255.0
-    return factor, alpha, quad_bounds(SCREEN_QUAD)
+    return factor, alpha, quad_bounds(ERASE_QUAD)
 
 
 def apply_glass_shade(frame: Image.Image, factor: np.ndarray, alpha: np.ndarray, bounds: tuple[int, int, int, int]) -> None:
