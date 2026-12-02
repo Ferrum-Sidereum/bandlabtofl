@@ -17,8 +17,9 @@ WIDTH = 1080
 HEIGHT = 1920
 FPS = 24
 PHOTO_ASSET = "ra-desk-photo.webp"
-ERASE_QUAD = [(351, 1150), (592, 1059), (659, 1180), (408, 1317)]
-SCREEN_QUAD = [(352, 1150), (591, 1060), (658, 1180), (409, 1316)]
+MASK_ASSET = "ra-desk-glass-mask.png"
+ERASE_QUAD = [(352, 1150), (582, 1050), (658, 1197), (412, 1323)]
+SCREEN_QUAD = [(352, 1150), (582, 1050), (658, 1197), (412, 1323)]
 TEXTURE_SIZE = (600, 300)
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
@@ -105,7 +106,7 @@ def make_screen_texture(columns: np.ndarray, pulse: float, t: float, duration: f
     draw.text((22, 207), elapsed, font=font_time, fill=text_color)
     total_w = draw.textlength(total, font=font_time)
     draw.text((width - 22 - total_w, 207), total, font=font_time, fill=text_color)
-    bx0, by0, bx1, by1 = 24, 276, width - 24, 283
+    bx0, by0, bx1, by1 = 24, 248, width - 24, 256
     draw.rounded_rectangle((bx0, by0, bx1, by1), radius=4, fill=dim)
     progress = min(1.0, max(0.0, t / duration))
     fill_x = int(bx0 + (bx1 - bx0) * progress)
@@ -113,9 +114,9 @@ def make_screen_texture(columns: np.ndarray, pulse: float, t: float, duration: f
         draw.rounded_rectangle((bx0, by0, fill_x, by1), radius=4, fill="#aebce0")
 
     icon_color = "#aebce0"
-    draw_transport_icon(draw, 145, 225, "back", icon_color)
-    draw_transport_icon(draw, 286, 223, "pause", icon_color)
-    draw_transport_icon(draw, 429, 225, "forward", icon_color)
+    draw_transport_icon(draw, 145, 267, "back", icon_color)
+    draw_transport_icon(draw, 286, 265, "pause", icon_color)
+    draw_transport_icon(draw, 429, 267, "forward", icon_color)
 
     # Subtle glass integration: darker lower-left, slightly brighter upper-right,
     # plus a broad soft diagonal reflection instead of a flat digital overlay.
@@ -144,6 +145,14 @@ def warp_screen(texture: Image.Image) -> tuple[Image.Image, Image.Image]:
     return warped, mask
 
 
+def load_glass_alpha() -> tuple[Image.Image, Image.Image]:
+    binary = Image.open(Path(__file__).with_name(MASK_ASSET)).convert("L")
+    feathered = binary.filter(ImageFilter.MinFilter(5)).filter(ImageFilter.GaussianBlur(1.0))
+    alpha = np.array(feathered)
+    alpha[np.array(binary) == 0] = 0
+    return binary, Image.fromarray(alpha)
+
+
 def quad_bounds(quad: list[tuple[int, int]]) -> tuple[int, int, int, int]:
     return (
         max(0, min(x for x, _ in quad) - 4),
@@ -153,17 +162,19 @@ def quad_bounds(quad: list[tuple[int, int]]) -> tuple[int, int, int, int]:
     )
 
 
-def make_glass_shade(photo: Image.Image) -> tuple[np.ndarray, np.ndarray, tuple[int, int, int, int]]:
-    """Return a persistent blurred-luminance light map and polygon alpha for the screen."""
-    polygon_mask = Image.new("L", (WIDTH, HEIGHT), 0)
-    ImageDraw.Draw(polygon_mask).polygon(ERASE_QUAD, fill=255)
-    inside = np.array(polygon_mask) > 0
+def make_glass_shade(
+    photo: Image.Image, glass_binary: Image.Image, glass_alpha_image: Image.Image
+) -> tuple[np.ndarray, np.ndarray, tuple[int, int, int, int]]:
+    """Return a persistent blurred-luminance light map confined to the glass mask."""
+    inside = np.array(glass_binary) > 0
     blurred = photo.convert("L").filter(ImageFilter.GaussianBlur(28))
     luminance = np.array(blurred).astype(np.float32)
     reference = float(np.percentile(luminance[inside], 35))
     factor = np.clip((luminance / max(reference, 1.0)) ** 0.12, 0.94, 1.06)
-    alpha = np.array(polygon_mask).astype(np.float32) / 255.0
-    return factor, alpha, quad_bounds(ERASE_QUAD)
+    alpha = np.array(glass_alpha_image).astype(np.float32) / 255.0
+    ys, xs = np.where(inside)
+    bounds = (max(0, int(xs.min()) - 4), max(0, int(ys.min()) - 4), min(WIDTH, int(xs.max()) + 5), min(HEIGHT, int(ys.max()) + 5))
+    return factor, alpha, bounds
 
 
 def apply_glass_shade(frame: Image.Image, factor: np.ndarray, alpha: np.ndarray, bounds: tuple[int, int, int, int]) -> None:
@@ -192,9 +203,10 @@ def render(audio_path: Path, output_path: Path, fps: int = FPS, duration_limit: 
     frame_count = int(math.ceil(duration * fps))
     onsets, onset_dt = onset_strength(samples, sample_rate)
     photo = Image.open(Path(__file__).with_name(PHOTO_ASSET)).convert("RGB").resize((WIDTH, HEIGHT))
-    shade_factor, shade_alpha, shade_bounds = make_glass_shade(photo)
-    base = photo.copy()
-    ImageDraw.Draw(base).polygon(ERASE_QUAD, fill="#252b36")
+    glass_binary, glass_alpha_image = load_glass_alpha()
+    shade_factor, shade_alpha, shade_bounds = make_glass_shade(photo, glass_binary, glass_alpha_image)
+    solid_screen = Image.new("RGB", photo.size, "#252b36")
+    base = Image.composite(solid_screen, photo, glass_alpha_image)
     smoothed_pulse = 0.0
 
     command = [
@@ -224,8 +236,9 @@ def render(audio_path: Path, output_path: Path, fps: int = FPS, duration_limit: 
             columns = waveform_columns(samples, sample_rate, t)
             texture = make_screen_texture(columns, smoothed_pulse, t, duration)
             warped, mask = warp_screen(texture)
+            confined = Image.fromarray(np.minimum(np.array(mask), np.array(glass_alpha_image)).astype(np.uint8))
             frame = base.copy()
-            frame.paste(warped, (0, 0), mask)
+            frame.paste(warped, (0, 0), confined)
             apply_glass_shade(frame, shade_factor, shade_alpha, shade_bounds)
             proc.stdin.write(frame.tobytes())
         proc.stdin.close()
