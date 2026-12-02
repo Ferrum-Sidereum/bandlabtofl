@@ -132,13 +132,17 @@ def warp_screen(texture: Image.Image) -> tuple[Image.Image, Image.Image]:
 
 
 def render(audio_path: Path, output_path: Path, fps: int = FPS, duration_limit: float = 30.0) -> None:
-    if audio_path.resolve() == output_path.resolve():
+    if audio_path.resolve() == output_path.resolve() or (output_path.exists() and audio_path.samefile(output_path)):
         raise ValueError("output path must differ from the source audio path")
+    if duration_limit <= 0:
+        raise ValueError("duration must be positive")
 
     sample_rate = 22050
     samples = read_mono(audio_path, sample_rate)
     samples = samples[: int(duration_limit * sample_rate)]
     duration = len(samples) / sample_rate
+    if duration <= 0:
+        raise ValueError("duration produced no audio frames")
     frame_count = int(math.ceil(duration * fps))
     onsets, onset_dt = onset_strength(samples, sample_rate)
     base = Image.open(Path(__file__).with_name(PHOTO_ASSET)).convert("RGB").resize((WIDTH, HEIGHT))
