@@ -95,7 +95,10 @@ def load_ui_font(size: int) -> ImageFont.ImageFont:
     try:
         return ImageFont.truetype(FONT_PATH, size)
     except OSError:
-        return ImageFont.load_default(size=size)
+        try:
+            return ImageFont.load_default(size=size)
+        except TypeError:
+            return ImageFont.load_default()
 
 
 def format_time(seconds: float) -> str:
