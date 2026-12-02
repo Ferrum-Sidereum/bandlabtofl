@@ -17,8 +17,8 @@ WIDTH = 1080
 HEIGHT = 1920
 FPS = 24
 PHOTO_ASSET = "ra-desk-photo.webp"
-ERASE_QUAD = [(285, 1151), (610, 1055), (698, 1208), (332, 1318)]
-SCREEN_QUAD = [(286, 1151), (609, 1056), (697, 1207), (333, 1317)]
+ERASE_QUAD = [(282, 1148), (612, 1054), (700, 1210), (326, 1322)]
+SCREEN_QUAD = [(282, 1148), (612, 1054), (700, 1210), (326, 1322)]
 TEXTURE_SIZE = (600, 300)
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
@@ -194,7 +194,6 @@ def render(audio_path: Path, output_path: Path, fps: int = FPS, duration_limit: 
     photo = Image.open(Path(__file__).with_name(PHOTO_ASSET)).convert("RGB").resize((WIDTH, HEIGHT))
     shade_factor, shade_alpha, shade_bounds = make_glass_shade(photo)
     base = photo.copy()
-    ImageDraw.Draw(base).polygon(ERASE_QUAD, fill="#303642")
     smoothed_pulse = 0.0
 
     command = [
