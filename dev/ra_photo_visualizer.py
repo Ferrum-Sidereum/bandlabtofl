@@ -17,8 +17,8 @@ WIDTH = 1080
 HEIGHT = 1920
 FPS = 24
 PHOTO_ASSET = "ra-desk-photo.webp"
-ERASE_QUAD = [(352, 1150), (600, 1055), (665, 1185), (408, 1317)]
-SCREEN_QUAD = [(353, 1150), (599, 1056), (664, 1185), (409, 1316)]
+ERASE_QUAD = [(351, 1150), (592, 1059), (659, 1180), (408, 1317)]
+SCREEN_QUAD = [(352, 1150), (591, 1060), (658, 1180), (409, 1316)]
 TEXTURE_SIZE = (600, 300)
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
@@ -105,7 +105,7 @@ def make_screen_texture(columns: np.ndarray, pulse: float, t: float, duration: f
     draw.text((22, 207), elapsed, font=font_time, fill=text_color)
     total_w = draw.textlength(total, font=font_time)
     draw.text((width - 22 - total_w, 207), total, font=font_time, fill=text_color)
-    bx0, by0, bx1, by1 = 24, 248, width - 24, 256
+    bx0, by0, bx1, by1 = 24, 276, width - 24, 283
     draw.rounded_rectangle((bx0, by0, bx1, by1), radius=4, fill=dim)
     progress = min(1.0, max(0.0, t / duration))
     fill_x = int(bx0 + (bx1 - bx0) * progress)
@@ -113,9 +113,9 @@ def make_screen_texture(columns: np.ndarray, pulse: float, t: float, duration: f
         draw.rounded_rectangle((bx0, by0, fill_x, by1), radius=4, fill="#aebce0")
 
     icon_color = "#aebce0"
-    draw_transport_icon(draw, 145, 267, "back", icon_color)
-    draw_transport_icon(draw, 286, 265, "pause", icon_color)
-    draw_transport_icon(draw, 429, 267, "forward", icon_color)
+    draw_transport_icon(draw, 145, 225, "back", icon_color)
+    draw_transport_icon(draw, 286, 223, "pause", icon_color)
+    draw_transport_icon(draw, 429, 225, "forward", icon_color)
 
     # Subtle glass integration: darker lower-left, slightly brighter upper-right,
     # plus a broad soft diagonal reflection instead of a flat digital overlay.
@@ -137,7 +137,7 @@ def warp_screen(texture: Image.Image) -> tuple[Image.Image, Image.Image]:
     warped = warped.filter(ImageFilter.GaussianBlur(0.45))
     mask_source = Image.new("L", TEXTURE_SIZE, 0)
     mask_draw = ImageDraw.Draw(mask_source)
-    mask_draw.rounded_rectangle((0, 0, TEXTURE_SIZE[0] - 1, TEXTURE_SIZE[1] - 1), radius=5, fill=255)
+    mask_draw.rounded_rectangle((0, 0, TEXTURE_SIZE[0] - 1, TEXTURE_SIZE[1] - 1), radius=18, fill=255)
     mask = mask_source.transform(
         (WIDTH, HEIGHT), Image.Transform.PERSPECTIVE, coeffs, Image.Resampling.BICUBIC
     )
@@ -194,6 +194,7 @@ def render(audio_path: Path, output_path: Path, fps: int = FPS, duration_limit: 
     photo = Image.open(Path(__file__).with_name(PHOTO_ASSET)).convert("RGB").resize((WIDTH, HEIGHT))
     shade_factor, shade_alpha, shade_bounds = make_glass_shade(photo)
     base = photo.copy()
+    ImageDraw.Draw(base).polygon(ERASE_QUAD, fill="#252b36")
     smoothed_pulse = 0.0
 
     command = [
