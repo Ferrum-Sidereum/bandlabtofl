@@ -17,8 +17,8 @@ WIDTH = 1080
 HEIGHT = 1920
 FPS = 24
 PHOTO_ASSET = "ra-desk-photo.webp"
-ERASE_QUAD = [(282, 1148), (612, 1054), (700, 1210), (326, 1322)]
-SCREEN_QUAD = [(282, 1148), (612, 1054), (700, 1210), (326, 1322)]
+ERASE_QUAD = [(285, 1152), (630, 1053), (705, 1200), (350, 1320)]
+SCREEN_QUAD = [(286, 1152), (629, 1054), (704, 1200), (351, 1319)]
 TEXTURE_SIZE = (600, 300)
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
