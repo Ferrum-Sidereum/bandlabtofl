@@ -17,8 +17,8 @@ WIDTH = 1080
 HEIGHT = 1920
 FPS = 24
 PHOTO_ASSET = "ra-desk-photo.webp"
-ERASE_QUAD = [(282, 1150), (680, 1045), (716, 1238), (313, 1322)]
-SCREEN_QUAD = [(296, 1156), (663, 1064), (698, 1224), (332, 1299)]
+ERASE_QUAD = [(290, 1156), (656, 1060), (704, 1229), (318, 1293)]
+SCREEN_QUAD = [(292, 1156), (654, 1061), (702, 1229), (320, 1292)]
 TEXTURE_SIZE = (600, 300)
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
@@ -63,7 +63,7 @@ def draw_transport_icon(draw: ImageDraw.ImageDraw, x: int, y: int, kind: str, co
 
 def make_screen_texture(columns: np.ndarray, pulse: float, t: float, duration: float) -> Image.Image:
     width, height = TEXTURE_SIZE
-    texture = Image.new("RGB", TEXTURE_SIZE, "#050910")
+    texture = Image.new("RGB", TEXTURE_SIZE, "#303642")
     draw = ImageDraw.Draw(texture)
     text_color = "#b9c7e7"
     dim = "#1a202d"
@@ -121,10 +121,11 @@ def make_screen_texture(columns: np.ndarray, pulse: float, t: float, duration: f
     # plus a broad soft diagonal reflection instead of a flat digital overlay.
     pixels = np.array(texture).astype(np.float32)
     yy, xx = np.mgrid[0:height, 0:width]
-    light = 0.84 + 0.12 * (xx / width) + 0.07 * (1.0 - yy / height)
+    light = 0.92 + 0.045 * (xx / width) + 0.03 * (1.0 - yy / height)
     diagonal = xx / width - yy / height
-    gloss = 13.0 * np.exp(-((diagonal - 0.42) / 0.22) ** 2)
-    pixels = pixels * light[..., None] + gloss[..., None]
+    gloss = 3.0 * np.exp(-((diagonal - 0.42) / 0.22) ** 2)
+    noise = np.random.default_rng(7).normal(0.0, 1.7, pixels.shape)
+    pixels = pixels * light[..., None] + gloss[..., None] + noise
     texture = Image.fromarray(np.clip(pixels, 0, 255).astype(np.uint8), "RGB")
     return texture
 
@@ -133,9 +134,10 @@ def warp_screen(texture: Image.Image) -> tuple[Image.Image, Image.Image]:
     source = [(0, 0), (TEXTURE_SIZE[0], 0), (TEXTURE_SIZE[0], TEXTURE_SIZE[1]), (0, TEXTURE_SIZE[1])]
     coeffs = perspective_coeffs(SCREEN_QUAD, source)
     warped = texture.transform((WIDTH, HEIGHT), Image.Transform.PERSPECTIVE, coeffs, Image.Resampling.BICUBIC)
+    warped = warped.filter(ImageFilter.GaussianBlur(0.45))
     mask_source = Image.new("L", TEXTURE_SIZE, 0)
     mask_draw = ImageDraw.Draw(mask_source)
-    mask_draw.rounded_rectangle((0, 0, TEXTURE_SIZE[0] - 1, TEXTURE_SIZE[1] - 1), radius=10, fill=255)
+    mask_draw.rounded_rectangle((0, 0, TEXTURE_SIZE[0] - 1, TEXTURE_SIZE[1] - 1), radius=18, fill=255)
     mask = mask_source.transform(
         (WIDTH, HEIGHT), Image.Transform.PERSPECTIVE, coeffs, Image.Resampling.BICUBIC
     )
@@ -159,7 +161,7 @@ def make_glass_shade(photo: Image.Image) -> tuple[np.ndarray, np.ndarray, tuple[
     blurred = photo.convert("L").filter(ImageFilter.GaussianBlur(28))
     luminance = np.array(blurred).astype(np.float32)
     reference = float(np.percentile(luminance[inside], 35))
-    factor = np.clip((luminance / max(reference, 1.0)) ** 0.32, 0.82, 1.22)
+    factor = np.clip((luminance / max(reference, 1.0)) ** 0.12, 0.94, 1.06)
     alpha = np.array(polygon_mask).astype(np.float32) / 255.0
     return factor, alpha, quad_bounds(SCREEN_QUAD)
 
@@ -192,7 +194,7 @@ def render(audio_path: Path, output_path: Path, fps: int = FPS, duration_limit: 
     photo = Image.open(Path(__file__).with_name(PHOTO_ASSET)).convert("RGB").resize((WIDTH, HEIGHT))
     shade_factor, shade_alpha, shade_bounds = make_glass_shade(photo)
     base = photo.copy()
-    ImageDraw.Draw(base).polygon(ERASE_QUAD, fill="#050910")
+    ImageDraw.Draw(base).polygon(ERASE_QUAD, fill="#303642")
     smoothed_pulse = 0.0
 
     command = [
