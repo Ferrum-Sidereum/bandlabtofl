@@ -17,8 +17,8 @@ WIDTH = 1080
 HEIGHT = 1920
 FPS = 24
 PHOTO_ASSET = "ra-desk-photo.webp"
-ERASE_QUAD = [(284, 1125), (625, 1073), (698, 1225), (338, 1324)]
-SCREEN_QUAD = [(285, 1125), (624, 1074), (697, 1225), (339, 1314)]
+ERASE_QUAD = [(285, 1151), (610, 1055), (698, 1208), (332, 1318)]
+SCREEN_QUAD = [(286, 1151), (609, 1056), (697, 1207), (333, 1317)]
 TEXTURE_SIZE = (600, 300)
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
@@ -137,7 +137,7 @@ def warp_screen(texture: Image.Image) -> tuple[Image.Image, Image.Image]:
     warped = warped.filter(ImageFilter.GaussianBlur(0.45))
     mask_source = Image.new("L", TEXTURE_SIZE, 0)
     mask_draw = ImageDraw.Draw(mask_source)
-    mask_draw.rounded_rectangle((0, 0, TEXTURE_SIZE[0] - 1, TEXTURE_SIZE[1] - 1), radius=18, fill=255)
+    mask_draw.rounded_rectangle((0, 0, TEXTURE_SIZE[0] - 1, TEXTURE_SIZE[1] - 1), radius=12, fill=255)
     mask = mask_source.transform(
         (WIDTH, HEIGHT), Image.Transform.PERSPECTIVE, coeffs, Image.Resampling.BICUBIC
     )
